@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tonverk ⇄ SFZ Multisample Tool — by Iterate</title>
+<style>
+  :root{
+    --bg:#14161a; --panel:#1d2027; --panel2:#242832; --line:#333846;
+    --text:#e6e9ef; --muted:#9aa3b2; --accent:#5aa9ff; --accent2:#38d39f;
+    --warn:#ffb454; --err:#ff6b6b; --clip:#ff4d4d; --hl:#ffd166;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:12px}
+  header h1{font-size:17px;margin:0;font-weight:650}
+  header .sub{color:var(--muted);font-size:12px}
+  .tabs{display:flex;gap:6px;padding:12px 20px 0}
+  .tab{padding:9px 16px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;background:var(--panel);color:var(--muted);cursor:pointer;font-weight:600}
+  .tab.active{background:var(--panel2);color:var(--text)}
+  main{padding:20px;max-width:1040px}
+  .view{display:none}
+  .view.active{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  .card h2{font-size:14px;margin:0 0 10px;font-weight:650}
+  .card a{color:var(--accent);text-decoration:none}
+  .card a:hover{text-decoration:underline}
+  .drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--muted);transition:.15s;cursor:pointer}
+  .drop.over{border-color:var(--accent);color:var(--text);background:rgba(90,169,255,.07)}
+  .row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field label{font-size:12px;color:var(--muted)}
+  input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:8px 10px;font-size:13px}
+  input[type=number]{width:110px}
+  input[type=range]{width:100%}
+  button{background:var(--accent);color:#06121f;border:none;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer;font-size:13px}
+  button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.go{background:var(--accent2)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:12.5px;color:var(--muted)}
+  .kv b{color:var(--text);font-weight:600}
+  canvas{width:100%;height:220px;display:block;background:#0e1014;border:1px solid var(--line);border-radius:8px;cursor:crosshair}
+  .peak{font-size:13px;margin-top:8px}
+  .peak .hot{color:var(--clip);font-weight:700}
+  .peak .ok{color:var(--accent2);font-weight:700}
+  .log{white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;background:#0e1014;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:220px;overflow:auto;color:var(--muted)}
+  .muted{color:var(--muted)}
+  .checkbox{display:flex;align-items:center;gap:8px;font-size:13px}
+  a.hidden{display:none}
+  small.hint{color:var(--muted);font-size:11.5px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:6px}
+  .legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+  .shared{border-color:var(--accent2)}
+  .shared h2 .muted{font-weight:500}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tonverk ⇄ SFZ Multisample Tool <span class="muted">by Iterate</span></h1>
+</header>
+
+<div class="tabs">
+  <div class="tab active" data-tab="import">Import: Tonverk → SFZ</div>
+  <div class="tab" data-tab="export">Export: SFZ → Tonverk</div>
+</div>
+
+<main>
+  <!-- ================= IMPORT ================= -->
+  <section class="view active" id="view-import">
+    <div class="card">
+      <h2>1 · Load a Tonverk multisample</h2>
+      <div class="drop" id="impDrop">
+        Drop the <b>.elmulti</b> and its single <b>.wav</b> here, or click to choose.<br>
+        <small class="hint">(You can also drop the whole folder.)</small>
+        <input type="file" id="impFiles" multiple accept=".elmulti,.wav,.aif,.aiff" style="display:none">
+      </div>
+      <div class="kv" id="impInfo" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>2 · Waveform, slices &amp; level</h2>
+      <canvas id="impCanvas" width="2000" height="440"></canvas>
+      <div class="legend">
+        <span><i style="background:#ff4d4d"></i>0 dBFS ceiling</span>
+        <span><i style="background:#5aa9ff"></i>waveform (× current gain)</span>
+        <span><i style="background:#3a4152"></i>slice markers</span>
+        <span><i style="background:#ff9628"></i>kept audio</span>
+        <span><i style="background:#468cff"></i>trailing silence (trimmed)</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div class="field" style="flex:2;min-width:240px">
+          <label>Zoom (mouse-wheel over the waveform also zooms)</label>
+          <input type="range" id="impZoom" min="1" max="20000" step="1" value="1" disabled>
+        </div>
+        <div class="field" style="flex:3;min-width:240px">
+          <label>Scroll <span class="muted" id="scrollMode"></span></label>
+          <input type="range" id="impScroll" min="0" max="1" step="0.0001" value="0.5" disabled>
+        </div>
+        <button class="secondary" id="impFit" disabled>Fit to selected slice</button>
+        <label class="checkbox"><input type="checkbox" id="impFollow" checked> Follow selection</label>
+      </div>
+
+      <div class="peak" id="impPeak" style="margin-top:12px">Load audio to analyze.</div>
+      <div class="row" style="margin-top:10px">
+        <button class="secondary" id="impAnalyze" disabled>Analyze loudest peak</button>
+        <div class="field">
+          <label>Gain (dB) applied to exported audio</label>
+          <input type="number" id="impGain" value="0" step="0.1">
+        </div>
+        <button class="secondary" id="impSetPeak" disabled title="Set gain to the negative of the peak so audio drops to 0 dBFS">Set to −peak</button>
+      </div>
+
+      <div class="row" style="margin-top:14px">
+        <div class="field" style="flex:1;min-width:260px">
+          <label>Highlight note: <b id="hlNote">—</b></label>
+          <input type="range" id="selNote" min="0" max="0" value="0" disabled>
+        </div>
+        <div class="field" style="flex:1;min-width:260px">
+          <label>Highlight velocity layer: <b id="hlVel">—</b></label>
+          <input type="range" id="selVel" min="0" max="0" value="0" disabled>
+        </div>
+      </div>
+      <div class="muted" id="sliceInfo" style="margin-top:8px;font-size:12.5px"></div>
+    </div>
+
+    <div class="card">
+      <h2>3 · Trailing-silence trim</h2>
+      <div class="row">
+        <label class="checkbox"><input type="checkbox" id="impTrim"> Trim trailing silence from each slice on export</label>
+        <div class="field" style="flex:1;min-width:260px">
+          <label>Silence threshold: <b id="thrLbl">−60 dB</b></label>
+          <input type="range" id="impThr" min="-90" max="-20" step="1" value="-60">
+        </div>
+      </div>
+      <small class="hint">The highlighted slice shows kept audio (orange) vs trailing silence (blue). A ~2 ms fade is applied at each trimmed end to avoid clicks. Off by default.</small>
+    </div>
+
+    <div class="card">
+      <h2>4 · Export for editing</h2>
+      <div class="row">
+        <div class="field">
+          <label>Instrument name</label>
+          <input type="text" id="impName" value="Instrument">
+        </div>
+        <div class="field">
+          <label>Lowest note to include</label>
+          <select id="impLow"></select>
+        </div>
+        <div class="field">
+          <label>Highest note to include</label>
+          <select id="impHigh"></select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div class="field">
+          <label>Output audio format</label>
+          <select id="impFmt">
+            <option value="f32">32-bit float — recommended</option>
+            <option value="i24">24-bit PCM</option>
+            <option value="i16">16-bit PCM</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Sample rate</label>
+          <select id="impRate">
+            <option value="0">keep (48k)</option>
+            <option value="44100">44100</option>
+            <option value="48000">48000</option>
+            <option value="88200">88200</option>
+            <option value="96000">96000</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Channels</label>
+          <select id="impChan">
+            <option value="match">match input (keep as-is)</option>
+            <option value="mono">force mono</option>
+            <option value="stereo">force stereo</option>
+          </select>
+        </div>
+      </div>
+      <label class="checkbox" style="margin-top:12px"><input type="checkbox" id="impFill"> Fill gaps — extend each zone's key range to cover the notes between roots</label>
+      <div style="margin-top:14px">
+        <button class="go" id="impBuild" disabled>Build SFZ + WAV folder (.zip)</button>
+      </div>
+    </div>
+    <div class="card"><h2>Log</h2><div class="log" id="impLog">Ready.</div></div>
+  </section>
+
+  <!-- ================= EXPORT ================= -->
+  <section class="view" id="view-export">
+    <div class="card">
+      <h2>1 · Load a Renoise/SFZ instrument</h2>
+      <div class="drop" id="expDrop">
+        Drop the folder containing your <b>.sfz</b> and its samples here, or click to choose.
+        <input type="file" id="expFiles" multiple webkitdirectory directory style="display:none">
+      </div>
+      <div class="kv" id="expInfo" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>2 · Options</h2>
+      <div class="checkbox"><input type="checkbox" id="expC5only"><label for="expC5only"><b>Fix C5 only</b> — patch the SFZ text (add missing root notes) and leave all audio untouched</label></div>
+      <div id="expAudioOpts" style="margin-top:12px">
+        <div class="row">
+          <div class="field">
+            <label>Target format</label>
+            <select id="expFmt">
+              <option value="f32">32-bit float</option>
+              <option value="i24">24-bit PCM</option>
+              <option value="i16">16-bit PCM</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Sample rate</label>
+            <select id="expRate">
+              <option value="48000">48000</option>
+              <option value="44100">44100</option>
+              <option value="88200">88200</option>
+              <option value="96000">96000</option>
+              <option value="0">keep original</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Channels</label>
+            <select id="expChan">
+              <option value="match">match input (keep mono mono, stereo stereo)</option>
+              <option value="mono">force mono</option>
+              <option value="stereo">force stereo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Gain (dB), after float conversion (if needed)</label>
+            <input type="number" id="expGain" value="12" step="0.1">
+          </div>
+        </div>
+        <small class="hint">Tip: Increase gain to match Tonverk's levels — 12 dB recommended — will not clip in 32-bit float.</small>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3 · Build</h2>
+      <button class="go" id="expBuild" disabled>Build corrected instrument (.zip)</button>
+    </div>
+    <div class="card"><h2>Log</h2><div class="log" id="expLog">Ready.</div></div>
+  </section>
+
+  <!-- ================= BATCH RENAME (shared by both tabs) ================= -->
+  <section class="card shared" id="renameCard">
+    <h2>Batch rename <span class="muted">— optional · applies to whichever tab you build above</span></h2>
+    <div class="row">
+      <div class="field" style="flex:2;min-width:240px">
+        <label>Custom text (used by the prefix / suffix option)</label>
+        <input type="text" id="rnText" placeholder="e.g. MyPiano_">
+      </div>
+      <div class="field" style="min-width:160px">
+        <label>Custom text</label>
+        <select id="rnTextMode">
+          <option value="off">No rename</option>
+          <option value="prefix">Add as prefix</option>
+          <option value="suffix">Add as suffix</option>
+        </select>
+      </div>
+      <div class="field" style="min-width:180px">
+        <label>Note + velocity tag <span class="muted">(e.g. 60v0_127)</span></label>
+        <select id="rnTagMode">
+          <option value="off">Off</option>
+          <option value="prefix">Add as prefix</option>
+          <option value="suffix">Add as suffix</option>
+        </select>
+      </div>
+    </div>
+    <label class="checkbox" style="margin-top:12px"><input type="checkbox" id="rnUpdatePaths" checked> Update the SFZ / mapping so it still points to the renamed files</label>
+    <div class="muted" id="rnPreview" style="margin-top:10px;font-size:12.5px"></div>
+    <small class="hint">Both rename options are off by default. The tag uses each sample's own root note and velocity range (<code>&lt;note&gt;v&lt;lo&gt;_&lt;hi&gt;</code>). Keep "Update the SFZ / mapping" on so the exported instrument still loads.</small>
+  </section>
+
+  <!-- ================= CONTACT ================= -->
+  <section class="card shared" id="contactCard">
+    <h2>Contact &amp; tutorial</h2>
+    <p style="margin:0 0 6px">For a tutorial explaining this converter, visit my YouTube page: <a href="https://www.youtube.com/andreiolenev" target="_blank" rel="noopener">youtube.com/andreiolenev</a>.</p>
+    <p style="margin:0">You can contact me on Instagram at <a href="https://www.instagram.com/andrei_iterate/" target="_blank" rel="noopener">@andrei_iterate</a> or on Facebook at <a href="https://www.facebook.com/andrei.iterate" target="_blank" rel="noopener">facebook.com/andrei.iterate</a>.</p>
+  </section>
+</main>
+
+<a id="dl" class="hidden"></a>
+<script>
+"use strict";
+
+/* ============================ small utils ============================ */
+const $ = s => document.querySelector(s);
+const NOTE = ['c','c#','d','d#','e','f','f#','g','g#','a','a#','b'];
+function midiToName(m){ const o = Math.floor(m/12)-2; return NOTE[((m%12)+12)%12]+o; }
+function nameToMidi(s){
+  const mm = String(s).trim().toLowerCase().match(/^([a-g])(#|b)?(-?\d+)$/);
+  if(!mm) return null;
+  const base = {c:0,d:2,e:4,f:5,g:7,a:9,b:11}[mm[1]];
+  let semi = base + (mm[2]==='#'?1:mm[2]==='b'?-1:0);
+  return (parseInt(mm[3],10)+1)*12 + semi; // IPN: C4 = 60
+}
+function dbToGain(db){ return Math.pow(10, db/20); }
+function gainToDb(g){ return 20*Math.log10(g); }
+function fmtDur(frames, rate){ return (frames/rate).toFixed(2)+'s'; }
+function logTo(el, msg){ el.textContent += '\n'+msg; el.scrollTop = el.scrollHeight; }
+
+/* ============================ WAV read ============================ */
+function readWav(buf){
+  const dv = new DataView(buf);
+  if(dv.getUint32(0,false)!==0x52494646) throw new Error('Not a RIFF/WAV file');
+  if(dv.getUint32(8,false)!==0x57415645) throw new Error('Not a WAVE file');
+  let off = 12, fmt=null, dataOff=-1, dataLen=0, loops=[];
+  while(off+8 <= dv.byteLength){
+    const id = dv.getUint32(off,false), sz = dv.getUint32(off+4,true), body = off+8;
+    if(id===0x666d7420){
+      let audioFormat = dv.getUint16(body,true);
+      const channels = dv.getUint16(body+2,true), sampleRate = dv.getUint32(body+4,true), bits = dv.getUint16(body+14,true);
+      if(audioFormat===0xFFFE && sz>=40){ audioFormat = dv.getUint16(body+24,true); }
+      fmt = {audioFormat, channels, sampleRate, bits};
+    } else if(id===0x64617461){ dataOff = body; dataLen = sz; }
+    else if(id===0x736d706c){
+      const nLoops = dv.getUint32(body+28,true); let lo = body+36;
+      for(let i=0;i<nLoops && lo+24<=dv.byteLength;i++){ loops.push({start:dv.getUint32(lo+8,true), end:dv.getUint32(lo+12,true)}); lo+=24; }
+    }
+    off = body + sz + (sz&1);
+  }
+  if(!fmt) throw new Error('No fmt chunk');
+  if(dataOff<0) throw new Error('No data chunk');
+  const {audioFormat, channels, sampleRate, bits} = fmt;
+  const isFloat = (audioFormat===3), bytesPer = bits/8, total = Math.floor(dataLen/bytesPer);
+  const out = new Float32Array(total); let p = dataOff;
+  if(isFloat && bits===32){ for(let i=0;i<total;i++){ out[i]=dv.getFloat32(p,true); p+=4; } }
+  else if(isFloat && bits===64){ for(let i=0;i<total;i++){ out[i]=dv.getFloat64(p,true); p+=8; } }
+  else if(bits===16){ for(let i=0;i<total;i++){ out[i]=dv.getInt16(p,true)/32768; p+=2; } }
+  else if(bits===24){ for(let i=0;i<total;i++){ let v=dv.getUint8(p)|(dv.getUint8(p+1)<<8)|(dv.getUint8(p+2)<<16); if(v&0x800000)v|=~0xffffff; out[i]=v/8388608; p+=3; } }
+  else if(bits===32){ for(let i=0;i<total;i++){ out[i]=dv.getInt32(p,true)/2147483648; p+=4; } }
+  else if(bits===8){ for(let i=0;i<total;i++){ out[i]=(dv.getUint8(p)-128)/128; p+=1; } }
+  else throw new Error('Unsupported bit depth: '+bits);
+  return {sampleRate, channels, bits, isFloat, data:out, frames:Math.floor(total/channels), loops};
+}
+
+/* ============================ WAV write ============================ */
+function writeWav(samples, channels, sampleRate, fmtType){
+  const n = samples.length;
+  let bytesPer, audioFormat, bits;
+  if(fmtType==='f32'){ bytesPer=4; audioFormat=3; bits=32; }
+  else if(fmtType==='i24'){ bytesPer=3; audioFormat=1; bits=24; }
+  else { bytesPer=2; audioFormat=1; bits=16; }
+  const dataBytes = n*bytesPer, total = 44 + dataBytes;
+  const ab = new ArrayBuffer(total), dv = new DataView(ab); let o=0;
+  const u32=v=>{dv.setUint32(o,v,true);o+=4;}, u16=v=>{dv.setUint16(o,v,true);o+=2;}, tag=s=>{for(let i=0;i<4;i++)dv.setUint8(o++,s.charCodeAt(i));};
+  tag('RIFF'); u32(total-8); tag('WAVE');
+  tag('fmt '); u32(16); u16(audioFormat); u16(channels); u32(sampleRate);
+  u32(sampleRate*channels*bytesPer); u16(channels*bytesPer); u16(bits);
+  tag('data'); u32(dataBytes);
+  if(fmtType==='f32'){ for(let i=0;i<n;i++){ dv.setFloat32(o,samples[i],true); o+=4; } }
+  else if(fmtType==='i24'){ for(let i=0;i<n;i++){ let s=Math.max(-1,Math.min(1,samples[i])); let v=Math.round(s*8388607); if(v<0)v+=0x1000000; dv.setUint8(o,v&0xff);dv.setUint8(o+1,(v>>8)&0xff);dv.setUint8(o+2,(v>>16)&0xff); o+=3; } }
+  else { for(let i=0;i<n;i++){ let s=Math.max(-1,Math.min(1,samples[i])); dv.setInt16(o,Math.round(s*32767),true); o+=2; } }
+  return new Uint8Array(ab);
+}
+
+/* ============================ dsp ============================ */
+function peakAbs(samples){ let m=0; for(let i=0;i<samples.length;i++){ const a=Math.abs(samples[i]); if(a>m)m=a; } return m; }
+function applyGain(samples, gain){ if(gain===1) return samples; const o=new Float32Array(samples.length); for(let i=0;i<samples.length;i++)o[i]=samples[i]*gain; return o; }
+function sliceInterleaved(data, channels, startFrame, endFrame){ return data.slice(startFrame*channels, endFrame*channels); }
+function resample(data, channels, fromRate, toRate){
+  if(fromRate===toRate) return data;
+  const frames = data.length/channels, outFrames = Math.round(frames*toRate/fromRate);
+  const out = new Float32Array(outFrames*channels), ratio = frames/outFrames;
+  for(let i=0;i<outFrames;i++){
+    const pos=i*ratio, i0=Math.floor(pos), frac=pos-i0, i1=Math.min(i0+1,frames-1);
+    for(let c=0;c<channels;c++) out[i*channels+c] = data[i0*channels+c]*(1-frac)+data[i1*channels+c]*frac;
+  }
+  return out;
+}
+function convertChannels(data, inCh, target){
+  if(target==='match' || (target==='mono'&&inCh===1) || (target==='stereo'&&inCh===2)) return {data, channels:inCh};
+  const frames = data.length/inCh;
+  if(target==='mono'){
+    const out=new Float32Array(frames);
+    for(let f=0;f<frames;f++){ let s=0; for(let c=0;c<inCh;c++)s+=data[f*inCh+c]; out[f]=s/inCh; }
+    return {data:out, channels:1};
+  } else { // stereo
+    const out=new Float32Array(frames*2);
+    for(let f=0;f<frames;f++){ const v=data[f*inCh]; out[f*2]=v; out[f*2+1]=inCh>1?data[f*inCh+1]:v; }
+    return {data:out, channels:2};
+  }
+}
+// last-audible frame +1 (absolute), scanning [sf,ef); returns sf if the whole slice is below threshold
+function silenceEndFrame(data, channels, sf, ef, thrLin){
+  for(let f=ef-1; f>=sf; f--){ let mx=0; for(let c=0;c<channels;c++){ const a=Math.abs(data[f*channels+c]); if(a>mx)mx=a; } if(mx>thrLin) return f+1; }
+  return sf;
+}
+function fadeOutInplace(seg, channels, fadeFrames){
+  const frames=seg.length/channels, n=Math.min(fadeFrames, frames); if(n<=1) return;
+  for(let j=0;j<n;j++){ const g=1-(j+1)/n; const base=(frames-n+j)*channels; for(let c=0;c<channels;c++) seg[base+c]*=g; }
+}
+// one-time min/max overview so zoom/scroll never re-scans the whole file
+function buildMip(data, ch, buckets){
+  const frames=data.length/ch, size=Math.max(1,Math.ceil(frames/buckets)), nb=Math.ceil(frames/size);
+  const mn=new Float32Array(nb), mx=new Float32Array(nb);
+  for(let b=0;b<nb;b++){ let lo=1e9,hi=-1e9; const a0=b*size, a1=Math.min(frames,a0+size);
+    for(let f=a0;f<a1;f++){ let s=0; for(let c=0;c<ch;c++)s+=data[f*ch+c]; s/=ch; if(s<lo)lo=s; if(s>hi)hi=s; }
+    mn[b]=lo; mx[b]=hi; }
+  return {size, nb, mn, mx};
+}
+
+/* ============================ waveform (zoom window + overview mip + orange/blue) ============================ */
+function drawWave(canvas, data, channels, opts){
+  opts = opts||{};
+  const gain = opts.gain==null?1:opts.gain;
+  const ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height, mid = H/2;
+  ctx.clearRect(0,0,W,H); ctx.fillStyle='#0e1014'; ctx.fillRect(0,0,W,H);
+  if(!data || !data.length) return;
+  const frames = data.length/channels;
+  const view = opts.view||{start:0,end:frames};
+  const start = Math.max(0,Math.min(view.start,frames-1)), end = Math.max(start+1,Math.min(view.end,frames));
+  const vLen = end-start, full = H*0.42, fx = f => ((f-start)/vLen)*W;
+  // highlight overlays (orange = kept, blue = trailing silence)
+  if(opts.highlight){
+    const {sf,ef,silenceStart} = opts.highlight, ss = (silenceStart==null?ef:silenceStart);
+    ctx.fillStyle='rgba(255,150,40,.20)'; let x1=Math.max(0,fx(sf)), x2=Math.min(W,fx(ss)); if(x2>x1) ctx.fillRect(x1,0,Math.max(1,x2-x1),H);
+    ctx.fillStyle='rgba(70,140,255,.22)'; let b1=Math.max(0,fx(ss)), b2=Math.min(W,fx(ef)); if(b2>b1) ctx.fillRect(b1,0,Math.max(1,b2-b1),H);
+  }
+  // slice markers
+  if(opts.markers && opts.markers.length){
+    ctx.strokeStyle='#3a4152'; ctx.lineWidth=1;
+    for(const fp of opts.markers){ if(fp<start||fp>end)continue; const x=Math.round(fx(fp))+0.5; ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke(); }
+  }
+  // 0 dBFS ceiling + centre
+  ctx.strokeStyle='#ff4d4d'; ctx.setLineDash([5,4]); ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(0,mid-full);ctx.lineTo(W,mid-full);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,mid+full);ctx.lineTo(W,mid+full);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle='#2a2f3a'; ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(W,mid);ctx.stroke();
+  // waveform, fixed scale × gain — use overview mip when a pixel covers >= a bucket, else scan raw
+  const step = vLen/W, mip = opts.mip, useMip = mip && step>=mip.size;
+  function colMinMax(a,b){
+    let lo=1e9, hi=-1e9;
+    if(useMip){ const b0=Math.floor(a/mip.size), b1=Math.min(mip.nb,Math.ceil(b/mip.size)); for(let bi=b0;bi<b1;bi++){ if(mip.mn[bi]<lo)lo=mip.mn[bi]; if(mip.mx[bi]>hi)hi=mip.mx[bi]; } }
+    else { for(let f=a;f<b && f<frames;f++){ let s=0; for(let c=0;c<channels;c++)s+=data[f*channels+c]; s/=channels; if(s<lo)lo=s; if(s>hi)hi=s; } }
+    return [lo,hi];
+  }
+  function drawRange(fA,fB,color){
+    ctx.strokeStyle=color; const xA=Math.max(0,Math.floor(fx(fA))), xB=Math.min(W,Math.ceil(fx(fB)));
+    for(let x=xA;x<xB;x++){
+      const a=start+Math.floor(x*step), b=Math.max(a+1,start+Math.floor((x+1)*step));
+      const mm=colMinMax(a,b), lo=mm[0], hi=mm[1]; if(lo>hi) continue;
+      let y1=mid-Math.max(-1.5,Math.min(1.5,hi*gain))*full, y2=mid-Math.max(-1.5,Math.min(1.5,lo*gain))*full;
+      ctx.beginPath();ctx.moveTo(x+0.5,y1);ctx.lineTo(x+0.5,Math.max(y2,y1+0.5));ctx.stroke();
+    }
+  }
+  drawRange(start,end,'#5aa9ff');
+  if(opts.highlight){ const {sf,ef}=opts.highlight; drawRange(Math.max(start,sf),Math.min(end,ef),'#eaf2ff'); }
+}
+
+/* ============================ SFZ parse ============================ */
+function parseSfz(text){
+  const lines = text.split(/\r?\n/); const regions=[]; let cur=null, group={}, global={}, control={}, section=null;
+  function commit(){ if(cur){ regions.push(Object.assign({}, global, group, cur)); cur=null; } }
+  function assign(k,v){ const t = section==='region'?cur:section==='group'?group:section==='global'?global:section==='control'?control:cur; if(t) t[k]=v; }
+  for(let raw of lines){
+    let line = raw.replace(/\/\/.*$/,'').trim(); if(!line) continue;
+    const hm = line.match(/^<(\w+)>/);
+    if(hm){
+      const h = hm[1];
+      if(h==='region'){ commit(); cur={}; section='region'; }
+      else if(h==='group'){ commit(); group={}; section='group'; }
+      else if(h==='global'){ commit(); global={}; section='global'; }
+      else if(h==='control'){ commit(); control={}; section='control'; }
+      line = line.slice(hm[0].length).trim(); if(!line) continue;
+    }
+    if(/^sample\s*=/.test(line) || /^default_path\s*=/.test(line)){
+      const eq=line.indexOf('='); assign(line.slice(0,eq).trim(), line.slice(eq+1).trim());
+    } else {
+      for(const tok of line.split(/\s+/)){ const eq=tok.indexOf('='); if(eq>0) assign(tok.slice(0,eq).trim(), tok.slice(eq+1).trim()); }
+    }
+  }
+  commit();
+  return {regions, control};
+}
+
+/* ============================ elmulti parse (single-file) ============================ */
+function parseElmulti(text){
+  const lines=text.split(/\r?\n/); let name='Instrument';
+  const zones=[]; let z=null, vl=null, slot=null;
+  const val = s => s.replace(/^['"]|['"]$/g,'').trim();
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line || line.startsWith('#')){ const nm = raw.match(/name\s*=\s*(.+)$/); if(nm) name=val(nm[1]); continue; }
+    if(line.startsWith('name')){ const nm=line.match(/name\s*=\s*(.+)$/); if(nm)name=val(nm[1]); continue; }
+    if(line==='[[key-zones]]'){ z={pitch:null,layers:[]}; zones.push(z); vl=null; slot=null; continue; }
+    if(line==='[[key-zones.velocity-layers]]'){ vl={velocity:0,slots:[]}; if(z)z.layers.push(vl); slot=null; continue; }
+    if(line==='[[key-zones.velocity-layers.sample-slots]]'){ slot={sample:null,trimStart:null,trimEnd:null,loopMode:null,loopStart:null,loopEnd:null}; if(vl)vl.slots.push(slot); continue; }
+    const m=line.match(/^([\w-]+)\s*=\s*(.+)$/); if(!m)continue;
+    const k=m[1], v=m[2];
+    if(k==='pitch' && z) z.pitch=parseInt(v,10);
+    else if(k==='velocity' && vl) vl.velocity=parseFloat(v);
+    else if(k==='sample' && slot) slot.sample=val(v);
+    else if(k==='trim-start' && slot) slot.trimStart=parseInt(v,10);
+    else if(k==='trim-end' && slot) slot.trimEnd=parseInt(v,10);
+    else if(k==='loop-mode' && slot) slot.loopMode=val(v);
+    else if(k==='loop-start' && slot) slot.loopStart=parseInt(v,10);
+    else if(k==='loop-end' && slot) slot.loopEnd=parseInt(v,10);
+  }
+  return {name, zones};
+}
+
+/* ============================ ZIP (store) ============================ */
+const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC_TABLE[(c^u8[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function makeZip(files){
+  const enc=new TextEncoder(); const locals=[]; const central=[]; let offset=0;
+  for(const f of files){
+    const nameBytes=enc.encode(f.name), crc=crc32(f.data), size=f.data.length;
+    const lh=new Uint8Array(30+nameBytes.length), dv=new DataView(lh.buffer);
+    dv.setUint32(0,0x04034b50,true); dv.setUint16(4,20,true);
+    dv.setUint32(14,crc,true); dv.setUint32(18,size,true); dv.setUint32(22,size,true);
+    dv.setUint16(26,nameBytes.length,true); lh.set(nameBytes,30);
+    locals.push(lh, f.data);
+    const ch=new Uint8Array(46+nameBytes.length), cv=new DataView(ch.buffer);
+    cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true);
+    cv.setUint32(16,crc,true); cv.setUint32(20,size,true); cv.setUint32(24,size,true);
+    cv.setUint16(28,nameBytes.length,true); cv.setUint32(42,offset,true); ch.set(nameBytes,46);
+    central.push(ch); offset += lh.length + size;
+  }
+  let cdSize=0; for(const c of central)cdSize+=c.length;
+  const eocd=new Uint8Array(22), ev=new DataView(eocd.buffer);
+  ev.setUint32(0,0x06054b50,true); ev.setUint16(8,files.length,true); ev.setUint16(10,files.length,true);
+  ev.setUint32(12,cdSize,true); ev.setUint32(16,offset,true);
+  return new Blob([...locals, ...central, eocd], {type:'application/zip'});
+}
+function download(blob, filename){ const a=$('#dl'), url=URL.createObjectURL(blob); a.href=url; a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(url), 4000); }
+
+/* ============================ BATCH RENAME (shared by both tabs) ============================ */
+function getRenameOpts(){
+  return {
+    text: ($('#rnText') && $('#rnText').value) || '',
+    textMode: ($('#rnTextMode') && $('#rnTextMode').value) || 'off',   // off | prefix | suffix
+    tagMode:  ($('#rnTagMode')  && $('#rnTagMode').value)  || 'off',   // off | prefix | suffix
+    updatePaths: !$('#rnUpdatePaths') || $('#rnUpdatePaths').checked
+  };
+}
+function renameActive(){ const R=getRenameOpts(); return R.textMode!=='off' || R.tagMode!=='off'; }
+// meta = {midi, lovel, hivel} (any may be null → tag skipped)
+function renameBase(base, meta){
+  const R=getRenameOpts();
+  let name=base;
+  if(R.tagMode!=='off' && meta && meta.midi!=null){
+    const lo = (meta.lovel==null?0:meta.lovel), hi = (meta.hivel==null?127:meta.hivel);
+    const tag = `${meta.midi}v${lo}_${hi}`;
+    name = (R.tagMode==='prefix') ? (tag+'-'+name) : (name+'-'+tag);
+  }
+  if(R.textMode==='prefix') name = R.text + name;
+  else if(R.textMode==='suffix') name = name + R.text;
+  return name;
+}
+// pull root note + velocity range out of a parsed SFZ region
+function regionMeta(r){
+  let midi=null;
+  const kc = (r.pitch_keycenter!=null) ? r.pitch_keycenter : (r.key!=null ? r.key : null);
+  if(kc!=null){ const str=String(kc).trim(); const n = /^-?\d+$/.test(str) ? parseInt(str,10) : nameToMidi(str); if(n!=null && !isNaN(n)) midi=n; }
+  let lovel = (r.lovel!=null) ? parseInt(r.lovel,10) : 0;
+  let hivel = (r.hivel!=null) ? parseInt(r.hivel,10) : 127;
+  if(isNaN(lovel)) lovel=0; if(isNaN(hivel)) hivel=127;
+  return {midi, lovel, hivel};
+}
+// rename only the base filename of a path, preserving its directory + extension
+function applyRenameToPath(path, meta){
+  const m = String(path).match(/^(.*[\/\\])?([^\/\\]+)$/);
+  const dir = (m && m[1]) || '';
+  const file = (m && m[2]) || String(path);
+  const dot = file.lastIndexOf('.');
+  const base = dot>0 ? file.slice(0,dot) : file;
+  const ext  = dot>0 ? file.slice(dot) : '';
+  return dir + renameBase(base, meta) + ext;
+}
+// rewrite every "sample=..." line whose value is in the map (used when updatePaths is on)
+function rewriteSfzSamplePaths(text, map){
+  return text.split(/\r?\n/).map(line=>{
+    const m = line.match(/^(\s*sample\s*=\s*)(.+?)\s*$/i);
+    if(m && map.has(m[2])) return m[1]+map.get(m[2]);
+    return line;
+  }).join('\n');
+}
+function updateRenamePreview(){
+  const el=$('#rnPreview'); if(!el) return;
+  const R=getRenameOpts();
+  if(!renameActive()){ el.innerHTML='Rename is <b>off</b> — file names are left unchanged.'; return; }
+  const exBase='Piano-000-060-c4';
+  const ex=renameBase(exBase, {midi:60, lovel:0, hivel:127});
+  let msg=`Example: <b>${exBase}.wav</b> → <b>${ex}.wav</b>`;
+  msg += R.updatePaths
+    ? '  ·  the SFZ / mapping will be updated to match.'
+    : '  ·  <span style="color:var(--warn)">SFZ / mapping refs left as-is — files get renamed but the mapping may not find them.</span>';
+  el.innerHTML=msg;
+}
+
+/* ============================ tabs ============================ */
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active'); $('#view-'+t.dataset.tab).classList.add('active');
+}));
+
+/* ============================ drop zones ============================ */
+function wireDrop(dropEl, inputEl, onFiles){
+  dropEl.addEventListener('click',()=>inputEl.click());
+  inputEl.addEventListener('change',()=>onFiles([...inputEl.files]));
+  dropEl.addEventListener('dragover',e=>{e.preventDefault();dropEl.classList.add('over');});
+  dropEl.addEventListener('dragleave',()=>dropEl.classList.remove('over'));
+  dropEl.addEventListener('drop',async e=>{ e.preventDefault(); dropEl.classList.remove('over'); onFiles(await filesFromDataTransfer(e.dataTransfer)); });
+}
+async function filesFromDataTransfer(dt){
+  const items=[...(dt.items||[])];
+  const entries=items.map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  if(entries.length){ const out=[]; for(const en of entries) await walkEntry(en,out); return out; }
+  return [...dt.files];
+}
+function walkEntry(entry, out, path=''){
+  return new Promise(res=>{
+    if(entry.isFile){ entry.file(f=>{ try{Object.defineProperty(f,'relPath',{value:path+f.name});}catch(_){} out.push(f); res(); }); }
+    else if(entry.isDirectory){
+      const rd=entry.createReader(), dir=path+entry.name+'/';
+      const readAll=()=>rd.readEntries(async ents=>{ if(!ents.length){res();return;} for(const e of ents) await walkEntry(e,out,dir); readAll(); }, ()=>res());
+      readAll();
+    } else res();
+  });
+}
+function relOf(f){ return f.relPath || f.webkitRelativePath || f.name; }
+
+/* ============================ IMPORT ============================ */
+const IMP={ elmulti:null, wavMeta:null, unit:null, notes:[], markers:[], mip:null };
+wireDrop($('#impDrop'), $('#impFiles'), handleImportFiles);
+
+async function handleImportFiles(files){
+  const log=$('#impLog'); log.textContent='Loading…';
+  const elm=files.find(f=>/\.elmulti$/i.test(f.name));
+  const wav=files.find(f=>/\.wav$/i.test(f.name));
+  if(elm){ IMP.elmulti = parseElmulti(await elm.text()); $('#impName').value = IMP.elmulti.name||'Instrument'; logTo(log,'Mapping: '+elm.name+' ('+IMP.elmulti.zones.length+' key-zones)'); }
+  if(wav){ IMP.wavMeta = readWav(await wav.arrayBuffer()); logTo(log,'Audio: '+wav.name); logTo(log,'Analyzing waveform…'); IMP.mip = buildMip(IMP.wavMeta.data, IMP.wavMeta.channels, 16384); }
+  refreshImport();
+}
+
+function buildSlices(){
+  IMP.notes=[]; IMP.markers=[];
+  if(!IMP.elmulti || !IMP.wavMeta || !IMP.unit) return;
+  const ch=IMP.wavMeta.channels;
+  const toFrames = v => IMP.unit==='interleaved' ? Math.round(v/ch) : v;
+  for(const z of IMP.elmulti.zones){
+    const layers = z.layers.slice().sort((a,b)=>a.velocity-b.velocity);
+    const noteObj={midi:z.pitch, layers:[]};
+    for(const vl of layers){
+      const slot=vl.slots[0]; if(!slot){continue;}
+      let sf = slot.trimStart==null?0:toFrames(slot.trimStart);
+      let ef = slot.trimEnd==null?IMP.wavMeta.frames:toFrames(slot.trimEnd); // missing trim-end = end of file
+      noteObj.layers.push({velocity:vl.velocity, sf, ef, rr:vl.slots.length});
+      for(const s of vl.slots){ if(s.trimStart!=null) IMP.markers.push(toFrames(s.trimStart)); }
+    }
+    IMP.notes.push(noteObj);
+  }
+  IMP.notes.sort((a,b)=>a.midi-b.midi);
+}
+
+function refreshImport(){
+  const info=$('#impInfo'), log=$('#impLog'); let html='';
+  if(IMP.wavMeta){
+    const m=IMP.wavMeta, pk=peakAbs(m.data), db=gainToDb(pk);
+    html+=`<b>Audio</b><span>${m.sampleRate} Hz · ${m.channels}ch · ${m.bits}-bit ${m.isFloat?'float':'int'} · ${m.frames.toLocaleString()} frames · ${fmtDur(m.frames,m.sampleRate)}</span>`;
+    const peakEl=$('#impPeak');
+    if(pk>1) peakEl.innerHTML=`Peak: <span class="hot">+${db.toFixed(2)} dB above 0 dBFS</span>. Set gain to <b>${(-db).toFixed(2)} dB</b> to bring the peak down to 0 dBFS.`;
+    else peakEl.innerHTML=`Peak: <span class="ok">${db.toFixed(2)} dBFS</span> (at or below 0).`;
+    $('#impAnalyze').disabled=false; $('#impSetPeak').disabled=false;
+    $('#impSetPeak').onclick=()=>{ $('#impGain').value=(-db).toFixed(2); redrawImport(); };
+    $('#impAnalyze').onclick=()=>{ peakEl.scrollIntoView({block:'nearest'}); };
+    $('#impZoom').disabled=false; $('#impScroll').disabled=false; $('#impFit').disabled=false;
+  }
+  if(IMP.elmulti){
+    const z=IMP.elmulti.zones; let maxTrim=0, nSlots=0;
+    for(const k of z)for(const v of k.layers)for(const s of v.slots){ nSlots++; if(s.trimEnd!=null && s.trimEnd>maxTrim)maxTrim=s.trimEnd; if(s.trimStart!=null && s.trimStart>maxTrim)maxTrim=s.trimStart; }
+    html+=`<b>Zones</b><span>${z.length} keys · ${nSlots} slices</span>`;
+    if(IMP.wavMeta){
+      const m=IMP.wavMeta;
+      const dInter=Math.abs(maxTrim - m.frames*m.channels), dFrame=Math.abs(maxTrim-m.frames);
+      IMP.unit = dFrame<=dInter ? 'frames':'interleaved';
+      html+=`<b>Trim units</b><span>${IMP.unit} (max trim ${maxTrim.toLocaleString()} vs frames ${m.frames.toLocaleString()}${m.channels>1?', samples '+(m.frames*m.channels).toLocaleString():''})</span>`;
+      if(Math.min(dFrame,dInter) > m.sampleRate) logTo(log,'⚠ Trim values don\'t cleanly match file length; slicing may be off. Double-check the file pairing.');
+      buildSlices();
+      // sliders
+      const selNote=$('#selNote'), selVel=$('#selVel');
+      selNote.max=Math.max(0,IMP.notes.length-1); selNote.value=0; selNote.disabled=IMP.notes.length===0;
+      selVel.disabled=IMP.notes.length===0;
+      const first=IMP.notes[0]; selVel.max=Math.max(0,(first?first.layers.length:1)-1); selVel.value=0;
+      selNote.oninput=()=>{ const n=IMP.notes[+selNote.value]; selVel.max=Math.max(0,(n?n.layers.length:1)-1); if(+selVel.value>+selVel.max)selVel.value=selVel.max; onSelChange(); };
+      selVel.oninput=onSelChange;
+      // note-range selectors
+      const low=$('#impLow'), high=$('#impHigh'); low.innerHTML=''; high.innerHTML='';
+      for(const n of IMP.notes){ const o=document.createElement('option'); o.value=n.midi; o.textContent=midiToName(n.midi)+' (MIDI '+n.midi+')'; low.appendChild(o); high.appendChild(o.cloneNode(true)); }
+      if(IMP.notes.length){ low.value=IMP.notes[0].midi; high.value=IMP.notes[IMP.notes.length-1].midi; }
+      updateSelLabels();
+      // start the view centred on the first slice at a sensible zoom, without changing zoom afterwards
+      if($('#impFollow').checked){ recenterOnSlice(); }
+      $('#impBuild').disabled=false;
+    }
+  }
+  info.innerHTML=html;
+  updateScrollMode();
+  redrawImport();
+}
+
+function currentSlice(){
+  const ni=+$('#selNote').value, vi=+$('#selVel').value;
+  const n=IMP.notes[ni]; if(!n) return null; const l=n.layers[vi]; if(!l) return null;
+  return {note:n, layer:l, ni, vi};
+}
+function highlightSilence(s){
+  if(!$('#impTrim').checked) return s.layer.ef;
+  const thr=dbToGain(parseFloat($('#impThr').value)||-60);
+  return silenceEndFrame(IMP.wavMeta.data, IMP.wavMeta.channels, s.layer.sf, s.layer.ef, thr);
+}
+function updateSelLabels(){
+  const s=currentSlice();
+  if(!s){ $('#hlNote').textContent='—'; $('#hlVel').textContent='—'; $('#sliceInfo').textContent=''; return; }
+  $('#hlNote').textContent=`${midiToName(s.note.midi)} (MIDI ${s.note.midi})`;
+  const L=s.note.layers, hv=(s.vi===L.length-1)?127:Math.round(s.layer.velocity*127), lv=(s.vi===0)?0:Math.round(L[s.vi-1].velocity*127)+1;
+  $('#hlVel').textContent=`${s.vi+1} / ${L.length}  ·  vel ${lv}–${hv}`;
+  const m=IMP.wavMeta, full=s.layer.ef-s.layer.sf, ss=highlightSilence(s), kept=ss-s.layer.sf;
+  let t=`Slice → frames ${s.layer.sf.toLocaleString()}–${s.layer.ef.toLocaleString()} · length ${(full/m.sampleRate*1000).toFixed(1)} ms${s.layer.rr>1?' · '+s.layer.rr+' round-robin':''}`;
+  if($('#impTrim').checked) t+=`  ·  kept ${(kept/m.sampleRate*1000).toFixed(1)} ms (trimmed ${((full-kept)/m.sampleRate*1000).toFixed(1)} ms silence)`;
+  $('#sliceInfo').textContent=t;
+}
+
+/* ---------------------------- zoom / scroll model ----------------------------
+   • Zoom NEVER changes on its own. Only the wheel, the Zoom slider, and the
+     "Fit to selected slice" button change zoom. Selecting a new slice keeps
+     the exact same zoom level.
+   • With "Follow selection" ON the view is ANCHORED to the START of the slice
+     (its beginning, where the audio actually is — not the empty middle). As
+     you zoom, the slice start stays put near the left, so you can zoom right
+     into the attack. The Scroll slider becomes a small relative offset whose
+     total travel is only about two slices (0.5 = at the slice start).
+   • With Follow OFF the Scroll slider is the old absolute 0..1 file position.
+--------------------------------------------------------------------------- */
+const LEAD_FRAC = 0.12;   // keep a little air before the slice start (fraction of the view)
+function viewFramesFromZoom(){
+  const total=IMP.wavMeta.frames, zoom=Math.max(1,parseFloat($('#impZoom').value)||1);
+  return Math.max(16, Math.min(total, Math.round(total/zoom)));
+}
+function currentSliceSpan(){
+  const s=currentSlice(); if(!s) return null;
+  return {sf:s.layer.sf, ef:s.layer.ef, len:Math.max(1, s.layer.ef - s.layer.sf)};
+}
+function followActive(){
+  return $('#impFollow').checked && currentSlice()!=null;
+}
+function leadFrames(viewFrames){ return Math.round(viewFrames*LEAD_FRAC); }
+// scroll travel from end to end ≈ two slices wide, so scrolling is fine-grained
+function panRangeFrames(){ const sp=currentSliceSpan(); return sp?2*sp.len:0; }
+// map the current zoom + scroll slider to an absolute frame window
+function getView(){
+  const total=IMP.wavMeta.frames, viewFrames=viewFramesFromZoom();
+  const maxStart=Math.max(0, total-viewFrames);
+  const scroll=parseFloat($('#impScroll').value); const sc=isNaN(scroll)?0.5:scroll;
+  let start;
+  if(followActive()){
+    const sp=currentSliceSpan();
+    const anchor=sp.sf - leadFrames(viewFrames);   // slice START sits near the left edge
+    const offset=(sc-0.5)*panRangeFrames();        // 0.5 = at the slice start; ±1 slice of travel
+    start=Math.round(anchor+offset);
+  } else {
+    start=Math.round(sc*maxStart);
+  }
+  start=Math.max(0, Math.min(start, maxStart));
+  return {start, end:start+viewFrames};
+}
+// inverse of getView: what Scroll value yields this start at this window size?
+function scrollForStart(start, viewFrames){
+  const total=IMP.wavMeta.frames, maxStart=Math.max(0, total-viewFrames);
+  if(followActive()){
+    const range=panRangeFrames(); if(range<=0) return 0.5;
+    const sp=currentSliceSpan();
+    const anchor=sp.sf - leadFrames(viewFrames);
+    return Math.max(0, Math.min(1, 0.5 + (start-anchor)/range));
+  }
+  if(maxStart<=0) return 0;
+  return Math.max(0, Math.min(1, start/maxStart));
+}
+function updateScrollMode(){
+  const el=$('#scrollMode'); if(!el) return;
+  el.textContent = followActive() ? '(offset near slice — 0.5 = slice start)' : '(file position)';
+}
+// re-anchor the follow view on the current slice's START, WITHOUT touching zoom
+function recenterOnSlice(){
+  if(currentSlice()==null) return;
+  $('#impScroll').value=0.5;
+}
+// explicit "Fit to selected slice": zoom INTO the audible content at the slice start
+function fitToSlice(){
+  const s=currentSlice(); if(!s)return;
+  const m=IMP.wavMeta, total=m.frames;
+  const thr=dbToGain(-60);
+  let contentEnd=silenceEndFrame(m.data, m.channels, s.layer.sf, s.layer.ef, thr);
+  if(contentEnd<=s.layer.sf) contentEnd=Math.min(s.layer.ef, s.layer.sf+Math.round(0.05*m.sampleRate));
+  const contentLen=Math.max(64, contentEnd - s.layer.sf);
+  const viewFrames=Math.min(total, Math.max(64, Math.round(contentLen*1.3)));
+  $('#impZoom').value=Math.max(1, Math.min(parseFloat($('#impZoom').max), total/viewFrames));
+  $('#impScroll').value=0.5;   // anchor at the slice start
+}
+function onSelChange(){
+  updateSelLabels();
+  // Keep the current zoom; only re-anchor the view on the newly selected slice.
+  if($('#impFollow').checked) recenterOnSlice();
+  updateScrollMode();
+  redrawImport();
+}
+
+let _raf=0;
+function redrawImport(){ if(_raf) return; _raf=requestAnimationFrame(()=>{ _raf=0; doRedraw(); }); }
+function doRedraw(){
+  if(!IMP.wavMeta){ drawWave($('#impCanvas'), null, 1, {}); return; }
+  const gain=dbToGain(parseFloat($('#impGain').value)||0), s=currentSlice();
+  let hl=null; if(s){ hl={sf:s.layer.sf, ef:s.layer.ef, silenceStart:highlightSilence(s)}; }
+  drawWave($('#impCanvas'), IMP.wavMeta.data, IMP.wavMeta.channels, {gain, markers:IMP.markers, highlight:hl, view:getView(), mip:IMP.mip});
+}
+$('#impGain').addEventListener('input', redrawImport);
+$('#impZoom').addEventListener('input', redrawImport);
+$('#impScroll').addEventListener('input', redrawImport);
+$('#impFit').addEventListener('click',()=>{ fitToSlice(); updateScrollMode(); redrawImport(); });
+$('#impFollow').addEventListener('change',()=>{ if($('#impFollow').checked) recenterOnSlice(); updateScrollMode(); redrawImport(); });
+$('#impThr').addEventListener('input',()=>{ $('#thrLbl').textContent=$('#impThr').value+' dB'; updateSelLabels(); redrawImport(); });
+$('#impTrim').addEventListener('change',()=>{ updateSelLabels(); redrawImport(); });
+$('#impCanvas').addEventListener('wheel',e=>{
+  if(!IMP.wavMeta) return; e.preventDefault();
+  const total=IMP.wavMeta.frames, view=getView(), rect=e.currentTarget.getBoundingClientRect();
+  const frac=(e.clientX-rect.left)/rect.width, cursorFrame=view.start+frac*(view.end-view.start);
+  let zoom=Math.max(1,parseFloat($('#impZoom').value)||1); zoom*= e.deltaY<0?1.25:0.8; zoom=Math.max(1,Math.min(parseFloat($('#impZoom').max),zoom));
+  $('#impZoom').value=zoom;
+  const viewFrames=Math.max(16,Math.min(total,Math.round(total/zoom)));
+  let start=Math.round(cursorFrame-frac*viewFrames);
+  start=Math.max(0,Math.min(start,Math.max(0,total-viewFrames)));
+  $('#impScroll').value=scrollForStart(start, viewFrames);
+  redrawImport();
+},{passive:false});
+
+$('#impBuild').addEventListener('click', async ()=>{
+  const log=$('#impLog'); log.textContent='Building…';
+  try{
+    const m=IMP.wavMeta, em=IMP.elmulti, ch=m.channels, gain=dbToGain(parseFloat($('#impGain').value)||0);
+    const fmt=$('#impFmt').value, inst=($('#impName').value||'Instrument').trim(), folder=inst+' Samples';
+    const wantRate=parseInt($('#impRate').value,10)||m.sampleRate;
+    const fill=$('#impFill').checked, impChan=$('#impChan').value;
+    const lowM=parseInt($('#impLow').value,10), highM=parseInt($('#impHigh').value,10);
+    const trim=$('#impTrim').checked, thr=dbToGain(parseFloat($('#impThr').value)||-60);
+    const rn=getRenameOpts();
+    const toFrames = v => IMP.unit==='interleaved' ? Math.round(v/ch) : v;
+    // per-pitch key ranges (centered between neighbouring roots), within the chosen note range
+    const pitches=[...new Set(em.zones.map(z=>z.pitch))].filter(p=>p>=lowM && p<=highM).sort((a,b)=>a-b);
+    const range={};
+    pitches.forEach((p,i)=>{
+      const lo = i===0 ? 0 : Math.floor((pitches[i-1]+p)/2)+1;
+      const hi = i===pitches.length-1 ? 127 : Math.floor((p+pitches[i+1])/2);
+      range[p]={lo,hi};
+    });
+    const files=[]; let sfz='// Created by Tonverk ⇄ SFZ Tool v7\n// Imported from Tonverk single-file .elmulti\n\n'; let count=0, skipped=0;
+    for(const z of em.zones){
+      const midi=z.pitch;
+      if(midi<lowM || midi>highM){ skipped++; continue; }
+      const layers=z.layers.slice().sort((a,b)=>a.velocity-b.velocity);
+      const lokey = fill?range[midi].lo:midi, hikey = fill?range[midi].hi:midi;
+      for(let li=0; li<layers.length; li++){
+        const vl=layers[li];
+        // Tonverk stores each layer's value as the TOP of its velocity band, so it is hivel.
+        const lovel=(li===0)?0:Math.round(layers[li-1].velocity*127)+1;
+        const hivel=(li===layers.length-1)?127:Math.round(vl.velocity*127);
+        for(let si=0; si<vl.slots.length; si++){
+          const slot=vl.slots[si];
+          if(slot.trimStart==null){ logTo(log,'skip (no trim-start): pitch '+midi); continue; }
+          let sf=toFrames(slot.trimStart), ef=slot.trimEnd==null?m.frames:toFrames(slot.trimEnd);
+          if(trim){ const cut=silenceEndFrame(m.data, ch, sf, ef, thr); if(cut>sf) ef=cut; }
+          let seg=sliceInterleaved(m.data, ch, sf, ef);
+          let outCh=ch;
+          const cc=convertChannels(seg, ch, impChan); seg=cc.data; outCh=cc.channels;
+          if(wantRate!==m.sampleRate) seg=resample(seg, outCh, m.sampleRate, wantRate);
+          if(gain!==1) seg=applyGain(seg, gain);
+          if(trim) fadeOutInplace(seg, outCh, Math.round(0.002*wantRate));
+          const rr = vl.slots.length>1 ? '-rr'+si : '';
+          const baseName=`${inst}-${String(li).padStart(3,'0')}-${String(midi).padStart(3,'0')}-${midiToName(midi)}${rr}`;
+          const newBase=renameBase(baseName, {midi, lovel, hivel});
+          const fileName=newBase+'.wav';                                  // physical file (always renamed)
+          const refName=(rn.updatePaths ? newBase : baseName)+'.wav';     // reference written into the SFZ
+          files.push({name:`${folder}/${fileName}`, data:writeWav(seg, outCh, wantRate, fmt)});
+          sfz+=`<region>\nsample=${folder}/${refName}\npitch_keycenter=${midi}\nlokey=${lokey} hikey=${hikey}\nlovel=${lovel} hivel=${hivel}\namp_veltrack=0.0\n`;
+          if(slot.loopMode && slot.loopMode!=='Off' && slot.loopStart!=null){ sfz+=`loop_mode=loop_sustain\nloop_start=${slot.loopStart}\nloop_end=${slot.loopEnd}\n`; }
+          sfz+='\n'; count++;
+        }
+      }
+    }
+    files.push({name:`${inst}.sfz`, data:new TextEncoder().encode(sfz)});
+    if(renameActive()) logTo(log, `Batch rename applied (text: ${rn.textMode}, tag: ${rn.tagMode}${rn.updatePaths?'':', SFZ refs NOT updated'}).`);
+    logTo(log, `Wrote ${count} slices${skipped?` (excluded ${skipped} out-of-range zones)`:''} + ${inst}.sfz. Zipping…`);
+    download(makeZip(files), inst+'_sfz.zip');
+    logTo(log, 'Done. Downloaded '+inst+'_sfz.zip');
+  }catch(err){ logTo(log,'ERROR: '+err.message); console.error(err); }
+});
+
+/* ============================ EXPORT ============================ */
+const EXP={ files:[], sfzFile:null };
+wireDrop($('#expDrop'), $('#expFiles'), handleExportFiles);
+$('#expC5only').addEventListener('change', e=>{ $('#expAudioOpts').style.opacity = e.target.checked?0.4:1; });
+
+async function handleExportFiles(files){
+  const log=$('#expLog'); log.textContent='Loading…';
+  EXP.files=files; EXP.sfzFile=files.find(f=>/\.sfz$/i.test(f.name));
+  const info=$('#expInfo');
+  if(!EXP.sfzFile){ info.innerHTML='<b>Error</b><span>No .sfz found in selection.</span>'; $('#expBuild').disabled=true; return; }
+  const nWav=files.filter(f=>/\.(wav|aif|aiff)$/i.test(f.name)).length;
+  info.innerHTML=`<b>SFZ</b><span>${EXP.sfzFile.name}</span><b>Samples</b><span>${nWav} audio files found</span>`;
+  logTo(log, 'Loaded '+EXP.sfzFile.name+' and '+nWav+' audio files.');
+  $('#expBuild').disabled=false;
+}
+function buildFileIndex(files){
+  const byRel=new Map(), byBase=new Map();
+  for(const f of files){ const r=relOf(f).replace(/\\/g,'/'); byRel.set(r,f); byBase.set(r.split('/').pop(),f); }
+  return {byRel, byBase};
+}
+function resolveSample(idx, sampleRef){
+  const ref=sampleRef.replace(/\\/g,'/'), base=ref.split('/').pop();
+  for(const [rel,f] of idx.byRel){ if(rel.endsWith(ref) || rel.endsWith('/'+base) || rel===ref) return f; }
+  return idx.byBase.get(base)||null;
+}
+function fixSfzText(text){
+  const lines=text.split(/\r?\n/); const out=[]; let region=[], inRegion=false, added=0;
+  const strip=l=>l.replace(/\/\/.*$/,'');
+  function flush(){
+    if(!inRegion) return;
+    const hasRoot = region.some(l=>/\b(pitch_keycenter|key)\s*=/.test(strip(l)));
+    if(!hasRoot){
+      let root=null;
+      for(const l of region){ const mm=strip(l).match(/\blokey\s*=\s*([A-Ga-g#b\-\d]+)/); if(mm){root=mm[1];break;} }
+      if(root==null) for(const l of region){ const mm=strip(l).match(/\bkey\s*=\s*([A-Ga-g#b\-\d]+)/); if(mm){root=mm[1];break;} }
+      if(root!=null){
+        let insAt=0; for(let i=0;i<region.length;i++){ if(/<region>/.test(region[i]))insAt=i+1; if(/^\s*sample\s*=/.test(region[i])){insAt=i+1;break;} }
+        region.splice(insAt,0,'pitch_keycenter='+root); added++;
+      }
+    }
+    out.push(...region); region=[];
+  }
+  for(const l of lines){
+    if(/<region>/.test(l)){ flush(); inRegion=true; region=[l]; }
+    else if(/<(group|global|control|curve|effect|master)>/.test(l)){ flush(); inRegion=false; out.push(l); }
+    else if(inRegion){ region.push(l); }
+    else out.push(l);
+  }
+  flush();
+  return {text:out.join('\n'), added};
+}
+
+$('#expBuild').addEventListener('click', async ()=>{
+  const log=$('#expLog'); log.textContent='Building…';
+  try{
+    const sfzText=await EXP.sfzFile.text();
+    const baseName=EXP.sfzFile.name.replace(/\.sfz$/i,'');
+    if($('#expC5only').checked){
+      const {text, added}=fixSfzText(sfzText);
+      logTo(log, `Fix C5 only: added ${added} missing root note(s). (Batch rename is skipped — audio & paths untouched.)`);
+      download(makeZip([{name:EXP.sfzFile.name, data:new TextEncoder().encode(text)}]), baseName+'_fixed_sfz.zip');
+      logTo(log,'Done.'); return;
+    }
+    const {text:fixedText, added}=fixSfzText(sfzText);
+    logTo(log, `Added ${added} missing root note(s).`);
+    const {regions}=parseSfz(fixedText);
+    const idx=buildFileIndex(EXP.files);
+    const fmt=$('#expFmt').value, tRate=parseInt($('#expRate').value,10), chan=$('#expChan').value, gain=dbToGain(parseFloat($('#expGain').value)||0);
+    const rn=getRenameOpts();
+    let defPath=''; const ctl=parseSfz(sfzText).control; if(ctl && ctl.default_path) defPath=ctl.default_path.replace(/\\/g,'/');
+    const outFiles=[]; const seen=new Set(); const renameMap=new Map(); let processed=0, missing=0;
+    for(const r of regions){
+      if(!r.sample) continue;
+      const ref=(defPath||'')+r.sample;
+      if(seen.has(ref)) continue; seen.add(ref);
+      const f=resolveSample(idx, ref);
+      if(!f){ logTo(log,'⚠ missing sample: '+r.sample); missing++; continue; }
+      let wav=readWav(await f.arrayBuffer());
+      let data=wav.data, rate=wav.sampleRate, ch=wav.channels;
+      const cc=convertChannels(data, ch, chan); data=cc.data; ch=cc.channels;
+      if(tRate && rate!==tRate){ data=resample(data, ch, rate, tRate); rate=tRate; }
+      if(gain!==1) data=applyGain(data, gain);
+      const newSample = renameActive() ? applyRenameToPath(r.sample, regionMeta(r)) : r.sample;
+      renameMap.set(r.sample, newSample);
+      outFiles.push({name:newSample.replace(/\\/g,'/'), data:writeWav(data, ch, rate, fmt)});
+      processed++;
+    }
+    let outSfz=fixedText;
+    if(renameActive() && rn.updatePaths) outSfz=rewriteSfzSamplePaths(fixedText, renameMap);
+    outFiles.push({name:EXP.sfzFile.name, data:new TextEncoder().encode(outSfz)});
+    if(renameActive()) logTo(log, `Batch rename applied (text: ${rn.textMode}, tag: ${rn.tagMode}${rn.updatePaths?'':', SFZ refs NOT updated'}).`);
+    logTo(log, `Processed ${processed} samples`+(missing?`, ${missing} missing`:'')+`. Zipping…`);
+    download(makeZip(outFiles), baseName+'_tonverk.zip');
+    logTo(log, 'Done. Downloaded '+baseName+'_tonverk.zip');
+  }catch(err){ logTo(log,'ERROR: '+err.message); console.error(err); }
+});
+
+/* ============================ rename preview wiring ============================ */
+['rnText','rnTextMode','rnTagMode','rnUpdatePaths'].forEach(id=>{
+  const el=$('#'+id); if(el){ el.addEventListener('input', updateRenamePreview); el.addEventListener('change', updateRenamePreview); }
+});
+updateRenamePreview();
+</script>
+</body>
+</html>
